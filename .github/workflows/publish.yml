@@ -1,0 +1,45 @@
+name: Publish mod download
+on:
+  push:
+    branches: [main]
+    paths:
+      - antiprime.autobuild.geode
+      - .github/workflows/publish.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify package and read version
+        id: package
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, zipfile
+          path = 'antiprime.autobuild.geode'
+          with zipfile.ZipFile(path) as archive:
+              manifest = json.loads(archive.read('mod.json'))
+              assert manifest['id'] == 'antiprime.autobuild'
+              assert manifest['geode'] == '6.0.0'
+              expected = {'antiprime.autobuild' + suffix for suffix in ('.dll', '.dylib', '.ios.dylib', '.android32.so', '.android64.so')}
+              assert expected.issubset(archive.namelist()), 'Missing platform binary'
+          version = 'v' + manifest['version'].lstrip('v')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\n')
+          print(f'Verified {version}: all five platforms, SHA256 {hashlib.sha256(open(path, "rb").read()).hexdigest()}')
+          PY
+      - name: Publish public download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.package.outputs.version }}
+          name: ${{ steps.package.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          files: antiprime.autobuild.geode
+          fail_on_unmatched_files: true
+          make_latest: true
+          body: |
+            AutoBuild for Geode 6.0.0 and Geometry Dash 2.2091.
+
+            Includes Windows, macOS (Intel and Apple Silicon), iOS, Android 32-bit, and Android 64-bit.
